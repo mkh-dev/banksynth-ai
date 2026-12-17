@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { Atom, BrainCircuit, CheckCircle2, Sigma, Waves, XCircle } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
-import { distribution, generators } from "../demo/data";
+import { generators, realVsRealC2st } from "../demo/data";
 import { Badge, C, Card, FeaturedIcon, Page, PageHead } from "../components/ui";
 import { useApp } from "../state";
 
@@ -15,13 +15,13 @@ const GATES = [
 ];
 
 export default function SyntheticLab() {
-  const [sel, setSel] = useState("TabDDPM");
+  const [sel, setSel] = useState(generators[generators.length - 1]?.name ?? "TabDDPM");
   const { t, lang } = useApp();
   const en = lang === "en";
   const accepted = generators.filter((g) => g.verdict === "ACCEPTÉ").length;
   return (
     <Page>
-      <PageHead title={t("Lab synthétique", "Synthetic lab")} description={t("Quatre générateurs produisent des fraudes synthétiques. Seuls les jeux qui passent les quatre contrôles qualité entraînent le détecteur.", "Four generators produce synthetic frauds. Only the sets that pass the four quality gates train the detector.")}
+      <PageHead title={t("Lab synthétique", "Synthetic lab")} description={t("Quatre générateurs produisent des fraudes synthétiques (résultats mesurés, 5 graines). Seuls les jeux qui passent les contrôles qualité peuvent appuyer H1.", "Four generators produce synthetic frauds (measured results, 5 seeds). Only sets that pass the quality gates can support H1.")}
         actions={<Badge tone="success" dot>{accepted} / {generators.length} {t("jeux acceptés", "sets accepted")}</Badge>} />
 
       <div className="grid g-4 mb">
@@ -47,7 +47,7 @@ export default function SyntheticLab() {
           <div className="card-body">
             <div className="legend" style={{ marginBottom: 12 }}><span><i style={{ background: "#344054" }} />{t("Fraudes réelles", "Real frauds")}</span><span><i style={{ background: C.brand }} />{sel}</span></div>
             <ResponsiveContainer width="100%" height={280}>
-              <BarChart data={distribution}>
+              <BarChart data={generators.find((x) => x.name === sel)?.hist ?? []}>
                 <CartesianGrid vertical={false} stroke={C.grid} />
                 <XAxis dataKey="bin" type="category" tickLine={false} axisLine={false} stroke={C.axis} fontSize={12} />
                 <YAxis tickLine={false} axisLine={false} stroke={C.axis} fontSize={12} unit=" %" />
@@ -58,12 +58,12 @@ export default function SyntheticLab() {
             </ResponsiveContainer>
           </div>
         </Card>
-        <Card title={t("Les quatre contrôles qualité", "The four quality gates")} description={t("Seuils calibrés sur l'écart réel ↔ réel.", "Thresholds calibrated on the real ↔ real gap.")}>
+        <Card title={t("Les quatre contrôles qualité", "The four quality gates")} description={t(`Seuils calibrés sur l'écart réel ↔ réel. Même deux mois réels se distinguent (AUC ${realVsRealC2st.toFixed(2).replace(".", ",")}).`, `Thresholds calibrated on the real ↔ real gap. Even two real months can be told apart (AUC ${realVsRealC2st.toFixed(2)}).`)}>
           <div className="card-body" style={{ paddingTop: 8 }}>
             <ul className="feed">
               {GATES.map((g) => {
                 const gen = generators.find((x) => x.name === sel)!;
-                const ok = g.k === "real" ? gen.realism <= 0.65 : g.k === "div" ? gen.diversity === "OK" : true;
+                const ok = gen.gates[g.k as keyof typeof gen.gates];
                 return (
                   <li key={g.k}>
                     {ok ? <CheckCircle2 size={20} color="var(--success-500)" /> : <XCircle size={20} color="var(--error-500)" />}

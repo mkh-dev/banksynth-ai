@@ -103,7 +103,7 @@ def main() -> int:
     ref["c2st_auc"] = c2st_auc(tr_fr, va_fr, schema)
     ref.update(privacy(tr_fr, va_fr, va_fr, schema))   # dcr of unseen real frauds (ratio = 1 by definition)
     synth_dir = resolve("data/synthetic/j1" + ("_quick" if quick else ""))
-    gate_rows, gate_ok = [], {}
+    gate_rows, gate_ok, gate_detail = [], {}, {}
     for g, d in q.groupby("generator", sort=False):
         per_seed = []
         for _, r in d.iterrows():
@@ -123,6 +123,7 @@ def main() -> int:
             }
             per_seed.append(checks)
         agg_c = {k: sum(c[k] for c in per_seed) for k in per_seed[0]}
+        gate_detail[g] = {k: v == len(per_seed) for k, v in agg_c.items()}
         gate_ok[g] = all(all(c.values()) for c in per_seed)
         gate_rows.append({"generator": LABEL[g], **{k: f"{v}/{len(per_seed)}" for k, v in agg_c.items()},
                           "accepted (all seeds)": "yes" if gate_ok[g] else "no"})
@@ -348,6 +349,40 @@ def main() -> int:
         ax.legend(fontsize=8)
         fig.tight_layout()
         fig.savefig(fig_dir / "j1_tabddpm_loss.png", dpi=130)
+
+    # ---------- real results for the React console (replaces its invented demo numbers) ----------
+    if not quick:
+        fam = {"gaussiancopula": ("Statistique", "Statistical"), "ctgan": ("GAN", "GAN"), "tvae": ("VAE", "VAE"),
+               "tabddpm_mn": ("Diffusion", "Diffusion")}
+        gate_fr = {"fidelity": "fidélité", "realism": "réalisme", "validity": "validité", "diversity": "diversité",
+                   "privacy": "confidentialité"}
+        bins = np.linspace(0, 1, 11)
+        real_h = np.histogram(tr_fr.name_email_similarity, bins)[0] / len(tr_fr) * 100
+        gens_out = []
+        for g, (f_fr, f_en) in fam.items():
+            if g not in gate_detail:
+                continue
+            f = synth_dir / f"frauds_{g}_seed0.parquet"
+            sy = pd.read_parquet(f).iloc[:len(tr_fr)]
+            syn_h = np.histogram(sy.name_email_similarity, bins)[0] / len(sy) * 100
+            failed = [k for k, v in gate_detail[g].items() if not v]
+            gens_out.append({"name": LABEL[g], "family": f_fr, "familyEn": f_en,
+                             "realism": round(float(q[q.generator == g].c2st_auc.mean()), 3),
+                             "gates": {"fid": gate_detail[g]["fidelity"], "real": gate_detail[g]["realism"],
+                                       "div": gate_detail[g]["diversity"], "priv": gate_detail[g]["privacy"]},
+                             "verdict": "ACCEPTÉ" if gate_ok[g] else "REJETÉ",
+                             "reason": ", ".join(gate_fr[k] for k in failed), "reasonEn": ", ".join(failed),
+                             "hist": [{"bin": f"{b:.1f}".replace(".", ","), "real": round(float(r), 1),
+                                       "synth": round(float(v), 1)} for b, r, v in zip(bins[:-1], real_h, syn_h)]})
+        res_out = []
+        for exp, g, r in [s_ for s_ in strategies if s_[0] != "E4" and s_[1] != "tabddpm"]:
+            d = runs_of(exp, g, r)
+            name = {"E1a": "E1a · aucun", "E1b": "E1b · pondération", "E2": "E2 · SMOTE-NC"}.get(exp, f"E3 · {LABEL[g]}")
+            res_out.append({"strategy": name, "recall": round(100 * d.recall_at_5fpr.mean(), 1),
+                            "sd": round(100 * float(np.nan_to_num(d.recall_at_5fpr.std(ddof=1))), 1)})
+        front = {"source": "experiments/j1 (scripts/analyse_j1.py), measured", "generators": gens_out,
+                 "j1Results": res_out, "realVsRealC2st": round(float(ref["c2st_auc"]), 3)}
+        (resolve("frontend/src/demo/j1.json")).write_text(json.dumps(front, indent=1, ensure_ascii=False), encoding="utf-8")
 
     (out / "summary.md").write_text("\n".join(md), encoding="utf-8")
     print("\n".join(md))

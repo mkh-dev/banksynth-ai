@@ -1,0 +1,20 @@
+# J1 — synthetic data and experiments (M2). Exact versions used for the reported results.
+pandas==2.3.3
+numpy==2.5.5
+pyarrow==26.0.1
+PyYAML==6.0.5
+scipy==1.18.1
+scikit-learn==1.10.0
+imbalanced-learn==0.14.2
+lightgbm==4.7.0
+sdv==2.2.0
+sdmetrics==0.33.1
+torch==2.16.0
+codecarbon==3.3.3
+matplotlib==3.11.2
+pydantic==2.14.4
+requests==2.34.2
+pytest==9.2.0
+nbformat==5.11.1
+nbclient==0.11.0
+ipykernel==7.4.0

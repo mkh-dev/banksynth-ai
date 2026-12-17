@@ -1,6 +1,7 @@
 // Demonstration data. Every screen fed by this file shows a "données de démonstration" banner.
 // Replace by real results as soon as the experiments produce them (experiments/*.csv).
 import casesFile from "./cases_30.json";
+import j1 from "./j1.json"; // MEASURED J1 results, written by scripts/analyse_j1.py (M2)
 import type { Alert, LlmSummaryRow } from "../types";
 
 export const alerts = casesFile.cases as unknown as Alert[];
@@ -12,9 +13,10 @@ export const kpis = {
   verifierTests: "14 / 14", // measured
 };
 
+// Measured on BAF Base (scripts/prepare_data.py): fraud rate per month, %.
 export const fraudByMonth = [
-  { month: "M0", rate: 1.0 }, { month: "M1", rate: 1.1 }, { month: "M2", rate: 1.0 }, { month: "M3", rate: 1.2 },
-  { month: "M4", rate: 1.1 }, { month: "M5", rate: 1.2 }, { month: "M6", rate: 1.1 }, { month: "M7", rate: 1.3 },
+  { month: "M0", rate: 1.13 }, { month: "M1", rate: 0.94 }, { month: "M2", rate: 0.88 }, { month: "M3", rate: 0.92 },
+  { month: "M4", rate: 1.14 }, { month: "M5", rate: 1.18 }, { month: "M6", rate: 1.34 }, { month: "M7", rate: 1.47 },
 ];
 
 export const partitions = [
@@ -23,25 +25,12 @@ export const partitions = [
   { name: "Test", months: "7", use: "Évaluation finale, une seule fois" },
 ];
 
-export const generators = [
-  { name: "Gaussian Copula", family: "Statistique", familyEn: "Statistical", fidelity: "OK", realism: 0.71, diversity: "OK", privacy: "OK", verdict: "REJETÉ", reason: "trop facile à distinguer (AUC 0,71)", reasonEn: "too easy to tell apart (AUC 0.71)" },
-  { name: "CTGAN", family: "GAN", familyEn: "GAN", fidelity: "OK", realism: 0.63, diversity: "12 % doublons", privacy: "OK", verdict: "REJETÉ", reason: "effondrement de modes", reasonEn: "mode collapse" },
-  { name: "TVAE", family: "VAE", familyEn: "VAE", fidelity: "OK", realism: 0.61, diversity: "OK", privacy: "OK", verdict: "ACCEPTÉ", reason: "", reasonEn: "" },
-  { name: "TabDDPM", family: "Diffusion", familyEn: "Diffusion", fidelity: "OK", realism: 0.58, diversity: "OK", privacy: "OK", verdict: "ACCEPTÉ", reason: "", reasonEn: "" },
-];
+// Real quality-gate verdicts and name_email_similarity histograms (seed 0), from experiments/j1.
+export const generators = j1.generators;
+export const realVsRealC2st = j1.realVsRealC2st;
 
-export const distribution = [
-  { bin: "0,0", real: 31, synth: 28 }, { bin: "0,1", real: 22, synth: 24 }, { bin: "0,2", real: 14, synth: 15 },
-  { bin: "0,3", real: 9, synth: 10 }, { bin: "0,4", real: 7, synth: 6 }, { bin: "0,5", real: 5, synth: 6 },
-  { bin: "0,6", real: 4, synth: 4 }, { bin: "0,7", real: 3, synth: 3 }, { bin: "0,8", real: 3, synth: 2 }, { bin: "0,9", real: 2, synth: 2 },
-];
-
-export const j1Results = [
-  { strategy: "E1b · pondération", recall: 52.1, sd: 0.8 },
-  { strategy: "E2 · SMOTE-NC", recall: 51.4, sd: 1.1 },
-  { strategy: "E3 · TVAE", recall: 52.6, sd: 1.3 },
-  { strategy: "E3 · TabDDPM", recall: 53.4, sd: 1.0 },
-];
+// Real J1 results: recall at 5 % FPR on test month 7, mean and sd over 5 seeds (%).
+export const j1Results = j1.j1Results;
 
 // From a dry run of scripts/run_llm_benchmark.py --mock (fake LLM): pipeline check only.
 export const llmSummary: LlmSummaryRow[] = [

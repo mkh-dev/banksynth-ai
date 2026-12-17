@@ -100,7 +100,7 @@ export default function Benchmark() {
             <ResponsiveContainer width="100%" height={320}>
               <BarChart data={j1Results} layout="vertical" margin={{ left: 24 }}>
                 <CartesianGrid horizontal={false} stroke={C.grid} />
-                <XAxis type="number" domain={[45, 56]} tickLine={false} axisLine={false} stroke={C.axis} fontSize={12} unit=" %" />
+                <XAxis type="number" domain={[(min: number) => Math.floor(min - 3), (max: number) => Math.ceil(max + 3)]} tickLine={false} axisLine={false} stroke={C.axis} fontSize={12} unit=" %" />
                 <YAxis type="category" dataKey="strategy" width={150} tickLine={false} axisLine={false} stroke={C.axis} fontSize={13} />
                 <Tooltip contentStyle={{ borderRadius: 8 }} />
                 <Bar dataKey="recall" radius={[0, 6, 6, 0]} barSize={28}>
