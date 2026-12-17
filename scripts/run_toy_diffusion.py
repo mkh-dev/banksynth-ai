@@ -5,7 +5,7 @@
 Variables: name_email_similarity and credit_risk_score of the real TRAIN frauds.
 Reference: the same columns for frauds the model never saw (validation month).
 Baselines: a 2D Gaussian fitted on the train frauds, and the train sample itself
-(the best any model can do, given sampling noise).
+(a reference, not a floor: month 6 drifts from months 0-5).
 
 Outputs: experiments/j1/toy_diffusion.csv and assets/j1/toy_diffusion_*.png
 """
@@ -39,7 +39,7 @@ def main() -> int:
 
     rows = []
     gauss = rng.multivariate_normal(train.mean(0), np.cov(train.T), size=len(train))
-    rows.append({"model": "train sample (ceiling)", "T": None, "schedule": None,
+    rows.append({"model": "real train sample (reference)", "T": None, "schedule": None,
                  "swd_vs_unseen": sliced_wasserstein(train, ref)})
     rows.append({"model": "2D Gaussian", "T": None, "schedule": None,
                  "swd_vs_unseen": sliced_wasserstein(gauss, ref)})
