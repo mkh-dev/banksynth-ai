@@ -138,6 +138,9 @@ class SDVGenerator(Generator):
     def _sample(self, n: int) -> pd.DataFrame:
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
+            # SDV samples with a FIXED internal seed unless told otherwise: without this
+            # line every seed of Gaussian Copula gives the very same rows (bug seen in TP05).
+            self._synth._set_random_state(self.seed + 10_000)
             out = self._synth.sample(num_rows=n)
         return next(iter(out.values())) if isinstance(out, dict) else out
 
