@@ -58,12 +58,12 @@ export default function SyntheticLab() {
             </ResponsiveContainer>
           </div>
         </Card>
-        <Card title={t("Les quatre contrôles qualité", "The four quality gates")} description={t(`Seuils calibrés sur l'écart réel ↔ réel. Même deux mois réels se distinguent (AUC ${realVsRealC2st.toFixed(2).replace(".", ",")}).`, `Thresholds calibrated on the real ↔ real gap. Even two real months can be told apart (AUC ${realVsRealC2st.toFixed(2)}).`)}>
+        <Card title={t("Les quatre contrôles qualité", "The four quality gates")} description={t(`Seuils calibrés sur l'écart réel ↔ réel. Même deux mois réels se distinguent (AUC ${(realVsRealC2st ?? 0).toFixed(2).replace(".", ",")}).`, `Thresholds calibrated on the real ↔ real gap. Even two real months can be told apart (AUC ${(realVsRealC2st ?? 0).toFixed(2)}).`)}>
           <div className="card-body" style={{ paddingTop: 8 }}>
             <ul className="feed">
               {GATES.map((g) => {
-                const gen = generators.find((x) => x.name === sel)!;
-                const ok = gen.gates[g.k as keyof typeof gen.gates];
+                const gen = generators.find((x) => x.name === sel);
+                const ok = gen ? gen.gates[g.k as keyof typeof gen.gates] : false;
                 return (
                   <li key={g.k}>
                     {ok ? <CheckCircle2 size={20} color="var(--success-500)" /> : <XCircle size={20} color="var(--error-500)" />}

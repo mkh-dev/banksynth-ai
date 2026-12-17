@@ -26,11 +26,17 @@ export const partitions = [
 ];
 
 // Real quality-gate verdicts and name_email_similarity histograms (seed 0), from experiments/j1.
-export const generators = j1.generators;
-export const realVsRealC2st = j1.realVsRealC2st;
+export interface GeneratorResult {
+  name: string; family: string; familyEn: string; realism: number;
+  gates: { fid: boolean; real: boolean; div: boolean; priv: boolean };
+  verdict: string; reason: string; reasonEn: string;
+  hist: { bin: string; real: number; synth: number }[];
+}
+export const generators = j1.generators as GeneratorResult[];
+export const realVsRealC2st: number | null = j1.realVsRealC2st;
 
 // Real J1 results: recall at 5 % FPR on test month 7, mean and sd over 5 seeds (%).
-export const j1Results = j1.j1Results;
+export const j1Results = j1.j1Results as { strategy: string; recall: number; sd: number }[];
 
 // From a dry run of scripts/run_llm_benchmark.py --mock (fake LLM): pipeline check only.
 export const llmSummary: LlmSummaryRow[] = [

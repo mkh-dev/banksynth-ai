@@ -216,6 +216,33 @@ On Windows: `lancer_benchmark_llm.bat` runs steps 1 to 3 and the agent evaluatio
 
 The data pipeline and the J1 baselines need the dataset and `pip install -r requirements.txt`.
 
+## J1 · Synthetic frauds (M2)
+
+Five ways to create extra frauds, all trained on the **train frauds only** (months 0–5, 8,151 rows), then compared on the same detector, threshold and test month.
+
+| Method | Family | Implementation |
+|---|---|---|
+| SMOTE-NC | interpolation (baseline) | imbalanced-learn |
+| Gaussian Copula | statistical | SDV 2.2 |
+| CTGAN | GAN | SDV 2.2 |
+| TVAE | VAE | SDV 2.2 |
+| **TabDDPM** | **diffusion**: Gaussian (numeric) + multinomial (categorical) | ours, PyTorch (`src/banksynth/synthetic/tabddpm.py`) |
+
+Protocol (cahier des charges §12, dossier v3 §08): LightGBM tuned once on validation (20-trial random search with class weights) then frozen; ratio of synthetic frauds chosen on validation; threshold at 5 % FPR on month 6; test month 7 read once; 5 seeds; quality gates calibrated on the real-vs-real gap; decision rule written before the run (`configs/j1.yaml`).
+
+```bash
+pip install -r requirements-j1.txt && pip install -e .
+python scripts/prepare_data.py            # Base.csv -> Base.parquet, frauds per month
+python scripts/run_j1.py generate         # 5 generators x 5 seeds + quality checks
+python scripts/run_j1.py detect           # E1a, E1b, E2, E3 (x3 ratios), E4
+python scripts/run_ablations.py           # TabDDPM: steps, training length, quantity, sampling steps
+python scripts/run_toy_diffusion.py       # DDPM from scratch on 2 variables (+ notebooks/02_q_sample_maison.ipynb)
+python scripts/analyse_j1.py              # tables, H1 decision, figures -> experiments/j1/summary.md
+python scripts/run_j1.py all --quick --seeds 0   # 3-minute pipeline check with tiny settings
+```
+
+On macOS, PyTorch and a Homebrew LightGBM load two different OpenMP runtimes and crash in the same process; the fix is in the header of `scripts/run_j1.py`.
+
 ## Repository structure
 
 ```text
@@ -257,7 +284,8 @@ The 30 J2 cases (`tests/cases_30.json`) follow the dataset's feature schema and 
 | Analyst console, 8 pages, light and dark themes | ✅ done (example data until the API is connected) |
 | J2 benchmark on local models | ⏳ 2 of 5 strategies measured, rest running |
 | Conversational agent with restricted tools | ✅ code and tests · ⏳ evaluation with Mistral 7B |
-| Generators, detector, API and J1 results | 🔧 in progress (M2, M3) |
+| J1 generators, quality gates, E1–E4, TabDDPM ablations, CI | ✅ code and tests (M2) · ⏳ full benchmark running |
+| Detector API, PostgreSQL, VPS | 🔧 in progress (M3) |
 
 ## Team and roles
 

@@ -13,6 +13,11 @@ Every stage is resumable: finished items are skipped. Options:
 
 Outputs in experiments/j1/: quality.csv, runs.csv, tstr.csv, generator_logs/*.json.
 Synthetic sets go to data/synthetic/ (not versioned: CC BY-NC-SA data).
+
+macOS note: PyTorch ships its own OpenMP runtime; LightGBM from pip links Homebrew's libomp.
+Both in one process can crash (exit 139) or hang. Fix used for the reported runs:
+    install_name_tool -change @rpath/libomp.dylib <site-packages>/torch/lib/libomp.dylib \
+        <site-packages>/lightgbm/lib/lib_lightgbm.dylib && codesign -f -s - <same file>
 """
 
 from __future__ import annotations
