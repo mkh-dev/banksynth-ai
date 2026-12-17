@@ -44,3 +44,7 @@ maj_github.bat
 commit_msg.txt
 experiments/checkpoints/
 benchmark_llm_log_precedent.txt
+
+# J1 (M2) outputs
+experiments/j1_quick/
+experiments/j1/scores/

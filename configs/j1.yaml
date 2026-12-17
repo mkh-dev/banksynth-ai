@@ -1,0 +1,69 @@
+# J1 - Generative AI: do synthetic frauds help a detector? (M2: generators and experiments)
+# Everything below was fixed on 17/12/2026 BEFORE the first real run (see git history).
+# Change a value here, never in the code.
+
+data:
+  path: data/raw/Base.parquet   # created by scripts/prepare_data.py from Base.csv
+  train_months: [0, 1, 2, 3, 4, 5]
+  valid_months: [6]               # threshold at 5 % FPR + privacy holdout (never used for training)
+  test_months: [7]                # opened once per run, after every choice is made
+
+seeds: [0, 1, 2, 3, 4]
+target_fpr: 0.05
+n_bootstrap: 1000
+
+generators:
+  smotenc: {}
+  gaussiancopula: {distribution: beta}
+  ctgan: {epochs: 300, batch_size: 500}
+  tvae: {epochs: 300, batch_size: 500}
+  tabddpm: {T: 1000, n_iter: 10000, batch_size: 1024, lr: 0.001}
+
+# Number of synthetic frauds added = ratio x number of real train frauds (8,151).
+ratios: [0.5, 1.0, 2.0]
+main_ratio: 1.0
+
+detector:            # LightGBM, same hyperparameters for every experiment
+  n_estimators: 400
+  learning_rate: 0.05
+  num_leaves: 63
+  min_child_samples: 50
+  subsample: 0.8
+  subsample_freq: 1
+  colsample_bytree: 0.8
+
+# Quality gates (fixed before the run). A set that fails a gate is still
+# evaluated, so we can see whether the gate was right, but it cannot support H1.
+gates:
+  max_invalid_rate: 0.05     # raw cells outside the train domain, before repair
+  max_ks_mean: 0.15          # mean Kolmogorov-Smirnov over numeric columns
+  max_tvd_mean: 0.10         # mean total variation distance over categorical columns
+  max_c2st_auc: 0.90         # real vs synthetic classifier; 0.5 = indistinguishable
+  max_duplicate_rate: 0.01
+  max_exact_copies: 0
+  min_dcr_ratio: 0.80        # median DCR synthetic / median DCR unseen real frauds
+
+# Decision rule for H1, fixed before the run.
+# H1 is accepted if at least one generative model (gaussiancopula, ctgan, tvae, tabddpm)
+# that passes all gates, at main_ratio, beats the BEST simple baseline
+# (no rebalancing, class weights, SMOTE-NC at the same ratio) with:
+#   - mean delta PR-AUC over seeds > 0 AND the 95 % paired bootstrap CI of the delta
+#     (seed-averaged test scores) entirely above 0;
+#   - mean delta recall at 5 % FPR >= 0.
+# Otherwise H0 is kept: synthetic frauds do not beat simple rebalancing.
+decision:
+  min_delta_pr_auc: 0.0
+  min_delta_recall: 0.0
+
+# E4 - train on synthetic, test on real (TSTR). Generators learn the joint table
+# (features + fraud_bool) on a stratified sample of TRAIN: all frauds + legitimate rows.
+tstr:
+  seeds: [0, 1, 2]
+  n_legit: 32000
+  generators:
+    gaussiancopula: {distribution: beta}
+    ctgan: {epochs: 100, batch_size: 500}
+    tvae: {epochs: 100, batch_size: 500}
+    tabddpm: {T: 1000, n_iter: 10000, batch_size: 1024, lr: 0.001}
+
+output_dir: experiments/j1
