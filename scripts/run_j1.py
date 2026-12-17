@@ -25,7 +25,9 @@ import numpy as np
 import pandas as pd
 
 from banksynth.config import load_config, resolve
-from banksynth.j1 import ResultStore, energy_tracker, fit_and_score, load_split, save_json
+import json
+
+from banksynth.j1 import ResultStore, energy_tracker, fit_and_score, load_split, save_json, tune_detector
 from banksynth.synthetic.generators import frauds_only, make_generator
 from banksynth.synthetic.quality import apply_gates, evaluate
 from banksynth.synthetic.schema import TARGET, infer_schema
@@ -90,6 +92,12 @@ def stage_detect(cfg, split, seeds, gens, quick):
     scores_dir = out / "scores"
     scores_dir.mkdir(parents=True, exist_ok=True)
     n_real = int(split.train[TARGET].sum())
+    tuned = out / "detector_tuning.json"
+    if not tuned.exists():
+        save_json(tune_detector(cfg, split, n_trials=3 if quick else 20), tuned)
+    cfg["detector_tuned"] = json.loads(tuned.read_text())["best"]
+    print("detector params (frozen for every strategy):", cfg["detector_tuned"], flush=True)
+    legit = split.train[split.train[TARGET] == 0]
 
     def run(experiment, generator, ratio, seed, train, class_weight=False):
         key = dict(experiment=experiment, generator=generator, ratio=ratio, seed=seed)
@@ -114,6 +122,10 @@ def stage_detect(cfg, split, seeds, gens, quick):
                 extra = synth.iloc[: int(ratio * n_real)]
                 train = pd.concat([split.train, extra], ignore_index=True)
                 run("E2" if gen == "smotenc" else "E3", gen, ratio, seed, train)
+            if gen != "smotenc":
+                # E4 (cahier des charges 12.1): synthetic frauds ONLY + real legitimate rows
+                train = pd.concat([legit, synth.iloc[:n_real]], ignore_index=True)
+                run("E4", gen, 1.0, seed, train)
 
 
 def stage_tstr(cfg, split, seeds, quick):
@@ -149,7 +161,8 @@ def stage_tstr(cfg, split, seeds, quick):
 
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("stage", choices=["generate", "detect", "tstr", "all"])
+    p.add_argument("stage", choices=["generate", "detect", "tstr", "all"],
+                   help="tstr = optional joint-table variant of E4 (not in the main benchmark)")
     p.add_argument("--config", default="configs/j1.yaml")
     p.add_argument("--seeds", nargs="+", type=int)
     p.add_argument("--generators", nargs="+")
@@ -167,7 +180,7 @@ def main(argv=None) -> int:
         stage_generate(cfg, split, seeds, gens, a.quick)
     if a.stage in ("detect", "all"):
         stage_detect(cfg, split, seeds, gens, a.quick)
-    if a.stage in ("tstr", "all"):
+    if a.stage == "tstr":
         stage_tstr(cfg, split, a.seeds or cfg["tstr"]["seeds"], a.quick)
     return 0
 
