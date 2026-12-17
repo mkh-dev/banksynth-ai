@@ -17,7 +17,8 @@ generators:
   gaussiancopula: {distribution: beta}
   ctgan: {epochs: 300, batch_size: 500}
   tvae: {epochs: 300, batch_size: 500}
-  tabddpm: {T: 1000, n_iter: 10000, batch_size: 1024, lr: 0.001}
+  tabddpm: {T: 1000, n_iter: 10000, batch_size: 1024, lr: 0.001}      # ablation: categories as Gaussian one-hot
+  tabddpm_mn: {T: 1000, n_iter: 10000, batch_size: 1024, lr: 0.001}   # TabDDPM as in the paper (main candidate)
 
 # Number of synthetic frauds added = ratio x number of real train frauds (8,151).
 ratios: [0.5, 1.0, 2.0]
@@ -43,6 +44,27 @@ gates:
   max_exact_copies: 0
   min_dcr_ratio: 0.80        # median DCR synthetic / median DCR unseen real frauds
 
+# Gates of the team dossier v3 (BSA-DP-003, section 08, 11/12/2026), which predates the run.
+# Thresholds are relative to the gap between two REAL samples (train frauds vs month-6 frauds).
+# They are the official gates; the absolute gates above are kept as a looser secondary view.
+gates_dossier:
+  fidelity_factor: 1.5        # KS, TVD and correlation gap <= 1.5 x the real-vs-real gap
+  max_c2st_auc: 0.65          # "réalisme"
+  max_invalid_rate: 0.0       # 100 % valid rows before repair
+  max_duplicate_rate: 0.01
+  all_levels_present: true
+  min_dcr_ratio: 1.0          # median DCR synthetic >= median DCR real-vs-real
+  max_exact_copies: 0
+  min_fpr_ratio_age: 0.33     # fairness of the augmented detector must not get worse
+
+# H1 as written in dossier v3 (section 01 and 10): adding TabDDPM frauds improves LightGBM
+# recall at 5 % FPR versus class weighting (E1b) on month 7 by >= 2 points, and by more
+# than the standard deviation over 5 seeds. Reported next to the cahier des charges rule below.
+h1_dossier:
+  candidate: tabddpm_mn
+  reference: E1b
+  min_recall_gain: 0.02
+
 # Decision rule for H1, fixed before the run.
 # H1 is accepted if at least one generative model (gaussiancopula, ctgan, tvae, tabddpm)
 # that passes all gates, at main_ratio, beats the BEST simple baseline
@@ -65,5 +87,17 @@ tstr:
     ctgan: {epochs: 100, batch_size: 500}
     tvae: {epochs: 100, batch_size: 500}
     tabddpm: {T: 1000, n_iter: 10000, batch_size: 1024, lr: 0.001}
+
+# TabDDPM ablations (dossier v3, section 08): steps, training length, quantity, sampling steps.
+ablations:
+  generator: tabddpm_mn
+  seeds: [0, 1, 2, 3, 4]
+  configs:
+    main:  {T: 1000, n_iter: 10000}
+    T100:  {T: 100, n_iter: 10000}
+    short: {T: 1000, n_iter: 2000}
+    long:  {T: 1000, n_iter: 30000}
+  quantity_ratios: [1.0, 5.0]      # +100 % and +500 % frauds, on the main config
+  sample_steps: [1000, 100]        # strided sampling, on the main config
 
 output_dir: experiments/j1

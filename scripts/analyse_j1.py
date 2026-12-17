@@ -29,12 +29,16 @@ from sklearn.metrics import average_precision_score, precision_recall_curve
 
 from banksynth.config import load_config, resolve
 from banksynth.j1 import load_split
+from banksynth.synthetic.generators import frauds_only
+from banksynth.synthetic.quality import c2st_auc, fidelity, privacy
+from banksynth.synthetic.schema import infer_schema
 
-GENERATIVE = ["gaussiancopula", "ctgan", "tvae", "tabddpm"]
+GENERATIVE = ["gaussiancopula", "ctgan", "tvae", "tabddpm_mn", "tabddpm"]
 LABEL = {"none": "No rebalancing", "class_weight": "Class weights", "smotenc": "SMOTE-NC",
-         "gaussiancopula": "Gaussian Copula", "ctgan": "CTGAN", "tvae": "TVAE", "tabddpm": "TabDDPM"}
+         "gaussiancopula": "Gaussian Copula", "ctgan": "CTGAN", "tvae": "TVAE",
+         "tabddpm_mn": "TabDDPM", "tabddpm": "TabDDPM (Gaussian one-hot, ablation)"}
 COLOR = {"none": "#495057", "class_weight": "#868e96", "smotenc": "#adb5bd", "gaussiancopula": "#1c7ed6",
-         "ctgan": "#f08c00", "tvae": "#2f9e44", "tabddpm": "#c2255c"}
+         "ctgan": "#f08c00", "tvae": "#2f9e44", "tabddpm_mn": "#c2255c", "tabddpm": "#e599b8"}
 
 
 def pm(s: pd.Series, f: str = "{:.4f}") -> str:
@@ -91,6 +95,45 @@ def main() -> int:
     md += ["## 1. Quality of the synthetic frauds (8,151 rows vs the real train frauds, mean ± sd over seeds)", "",
            md_table(pd.DataFrame(qa)), ""]
 
+    # ---------- dossier v3 gates, relative to real-vs-real ----------
+    gd = cfg["gates_dossier"]
+    schema = infer_schema(split.train)
+    tr_fr, va_fr = frauds_only(split.train), frauds_only(split.valid)
+    ref = fidelity(tr_fr, va_fr, schema)
+    ref["c2st_auc"] = c2st_auc(tr_fr, va_fr, schema)
+    ref.update(privacy(tr_fr, va_fr, va_fr, schema))   # dcr of unseen real frauds (ratio = 1 by definition)
+    synth_dir = resolve("data/synthetic/j1" + ("_quick" if quick else ""))
+    gate_rows, gate_ok = [], {}
+    for g, d in q.groupby("generator", sort=False):
+        per_seed = []
+        for _, r in d.iterrows():
+            f = synth_dir / f"frauds_{g}_seed{int(r.seed)}.parquet"
+            levels_ok = True
+            if f.exists():
+                sy = pd.read_parquet(f).iloc[:len(tr_fr)]
+                levels_ok = all(set(map(str, tr_fr[c].astype(str).unique())) <= set(sy[c].astype(str).unique())
+                                for c in schema.discrete + schema.categorical)
+            checks = {
+                "fidelity": r.ks_mean <= gd["fidelity_factor"] * ref["ks_mean"] and r.tvd_mean <= gd["fidelity_factor"] * ref["tvd_mean"]
+                            and r.corr_gap <= gd["fidelity_factor"] * ref["corr_gap"],
+                "realism": r.c2st_auc <= gd["max_c2st_auc"],
+                "validity": r.invalid_rate <= gd["max_invalid_rate"],
+                "diversity": r.duplicate_rate < gd["max_duplicate_rate"] and (levels_ok or not gd["all_levels_present"]),
+                "privacy": r.dcr_ratio >= gd["min_dcr_ratio"] and r.exact_copies <= gd["max_exact_copies"],
+            }
+            per_seed.append(checks)
+        agg_c = {k: sum(c[k] for c in per_seed) for k in per_seed[0]}
+        gate_ok[g] = all(all(c.values()) for c in per_seed)
+        gate_rows.append({"generator": LABEL[g], **{k: f"{v}/{len(per_seed)}" for k, v in agg_c.items()},
+                          "accepted (all seeds)": "yes" if gate_ok[g] else "no"})
+    md += ["## 1b. Official quality gates (dossier v3 §08): seeds passing each gate", "",
+           f"Real-vs-real reference (train frauds vs month-6 frauds): KS {ref['ks_mean']:.3f}, TVD {ref['tvd_mean']:.3f}, "
+           f"corr. gap {ref['corr_gap']:.3f}, C2ST AUC {ref['c2st_auc']:.3f}. Gates: KS, TVD, corr. gap ≤ "
+           f"{gd['fidelity_factor']} × reference; C2ST ≤ {gd['max_c2st_auc']}; 0 invalid raw cell; < 1 % duplicates and every "
+           f"category present; DCR ratio ≥ {gd['min_dcr_ratio']} and 0 exact copy.", "",
+           md_table(pd.DataFrame(gate_rows)), ""]
+    q["accepted"] = q.generator.map(gate_ok)
+
     # ---------- phase A: ratio chosen on validation ----------
     chosen, sel_rows = {}, []
     for g in ["smotenc", *GENERATIVE]:
@@ -127,7 +170,6 @@ def main() -> int:
     best = max(baselines, key=lambda b: runs_of(*b).val_pr_auc.mean())
     base_runs = runs_of(*best)
     s_base = avg_scores(*best)
-    q_ok = q.groupby("generator").accepted.mean()
     rng = np.random.default_rng(0)
     pos, neg = np.flatnonzero(y_te == 1), np.flatnonzero(y_te == 0)
     boots = [np.concatenate([rng.choice(pos, pos.size), rng.choice(neg, neg.size)]) for _ in range(cfg["n_bootstrap"])]
@@ -145,7 +187,7 @@ def main() -> int:
         lo, hi = np.quantile(deltas, [0.025, 0.975])
         c1, c2 = bool(gain.mean() > 0), bool(lo > 0)
         c3 = bool((gain > 0).sum() >= int(np.ceil(0.8 * len(gain))))
-        gates_ok = bool(q_ok.get(g, 0) >= 0.5)
+        gates_ok = bool(gate_ok.get(g, False))
         rec_ok = d_rec >= cfg["decision"]["min_delta_recall"]
         decisions.append({"generator": g, "ratio": chosen[g], "gain_pr_auc_mean": round(float(gain.mean()), 4),
                           "gain_ci95": [round(float(lo), 4), round(float(hi), 4)],
@@ -167,10 +209,45 @@ def main() -> int:
                              "(1)": yes(d["c1_mean_gain_positive"]), "(2)": yes(d["c2_ci_excludes_0"]),
                              "(3)": yes(d["c3_positive_on_4_of_5"]), "gates": yes(d["passes_quality_gates"]),
                              "wins": yes(d["wins"])} for d in decisions])
-    md += ["## 4. Decision on H1 (rule of cahier des charges §12.5 + gates of configs/j1.yaml)", "",
+    md += ["## 4. Decision on H1 (rule of cahier des charges §12.5 + official gates of dossier v3)", "",
            f"Best simple baseline, chosen on validation: **{decision['best_baseline_chosen_on_validation']}** "
            f"(test PR-AUC {decision['best_baseline_test_pr_auc']:.4f}).", "",
            md_table(dec_tab), "", f"**Verdict: {decision['verdict']}.**", ""]
+
+    # ---------- H1 as written in dossier v3 ----------
+    h = cfg["h1_dossier"]
+    if h["candidate"] in chosen:
+        cand = runs_of("E3", h["candidate"], chosen[h["candidate"]])
+        refr = runs_of(h["reference"], "class_weight", 0.0)
+        mm = cand.merge(refr[["seed", "recall_at_5fpr"]], on="seed", suffixes=("", "_ref"))
+        gain = mm.recall_at_5fpr - mm.recall_at_5fpr_ref
+        ok = bool(gain.mean() >= h["min_recall_gain"] and gain.mean() > gain.std(ddof=1)
+                  and gate_ok.get(h["candidate"], False))
+        decision["h1_dossier"] = {"candidate": h["candidate"], "reference": h["reference"],
+                                  "recall_gain_mean": round(float(gain.mean()), 4),
+                                  "recall_gain_sd": round(float(gain.std(ddof=1)), 4),
+                                  "passes_gates": gate_ok.get(h["candidate"], False), "accepted": ok}
+        (out / "decision.json").write_text(json.dumps(decision, indent=2), encoding="utf-8")
+        md += ["### H1 as worded in dossier v3", "",
+               f"TabDDPM (ratio {chosen[h['candidate']]:g}) vs class weights (E1b), recall at 5 % FPR on month 7: "
+               f"gain {100 * gain.mean():+.2f} pts ± {100 * gain.std(ddof=1):.2f} (sd over seeds); required ≥ +2 pts and > sd, "
+               f"with every gate passed. **{'H1 accepted' if ok else 'H1 rejected'}.**", ""]
+
+    # ---------- ablations ----------
+    if (out / "ablations.csv").exists():
+        ab = pd.read_csv(out / "ablations.csv")
+        ab_rows = []
+        for c, d in ab.groupby("config", sort=False):
+            ab_rows.append({"config": c, "T": int(d["T"].iloc[0]), "train it.": int(d.n_iter.iloc[0]),
+                            "sample steps": int(d.sample_steps.iloc[0]), "ratio": f"{d.ratio.iloc[0]:g}",
+                            "KS": pm(d.ks_mean, "{:.3f}"), "TVD": pm(d.tvd_mean, "{:.3f}"),
+                            "C2ST": pm(d.c2st_auc, "{:.3f}"), "DCR ratio": pm(d.dcr_ratio, "{:.2f}"),
+                            "val PR-AUC": pm(d.val_pr_auc), "test PR-AUC": pm(d.pr_auc),
+                            "test recall": pm(d.recall_at_5fpr), "fit (s)": pm(d.fit_seconds, "{:.0f}"),
+                            "sample (s)": pm(d.sample_seconds, "{:.0f}"), "seeds": len(d)})
+        md += ["## 4b. TabDDPM ablations (dossier v3 §08)", "",
+               "main_* rows re-sample the main model (T = 1000, 10,000 iterations): fit time is the main model's.", "",
+               md_table(pd.DataFrame(ab_rows)), ""]
 
     # ---------- cost table ----------
     cost_rows = []
@@ -257,12 +334,13 @@ def main() -> int:
     fig.tight_layout()
     fig.savefig(fig_dir / "j1_cost_gain.png", dpi=130)
 
-    loss_files = sorted((out / "generator_logs").glob("tabddpm_seed*_loss.json"))
+    loss_files = sorted((out / "generator_logs").glob("tabddpm_mn_seed*_loss.json")) or \
+        sorted((out / "generator_logs").glob("tabddpm_seed*_loss.json"))
     if loss_files:
         fig, ax = plt.subplots(figsize=(7, 3.6))
         for f in loss_files:
             l = json.loads(f.read_text())["loss_every_100_it"]
-            ax.plot(np.arange(len(l)) * 100, l, lw=1, label=f.stem.split("_")[1])
+            ax.plot(np.arange(len(l)) * 100, l, lw=1, label=f.stem.replace("_loss", "").split("_")[-1])
         ax.set_yscale("log")
         ax.set_xlabel("iteration")
         ax.set_ylabel("noise-prediction MSE")

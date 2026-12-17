@@ -77,9 +77,11 @@ def stage_generate(cfg, split, seeds, gens, quick):
                    "quality_seconds": round(time.perf_counter() - t0, 1),
                    "energy_kwh_est": e["energy_kwh"], "co2_kg_est": e["co2_kg"], "params": str(params)}
             store.add(row)
-            if gen == "tabddpm":
+            if gen in ("tabddpm", "tabddpm_mn"):
+                import torch  # keep the trained model: the ablations re-sample from it
+                torch.save(g._model, synth_path(gen, seed, quick, kind="model").with_suffix(".pt"))
                 save_json({"loss_every_100_it": g.loss_history},
-                          out / "generator_logs" / f"tabddpm_seed{seed}_loss.json")
+                          out / "generator_logs" / f"{gen}_seed{seed}_loss.json")
             print(f"{gen:15s} seed={seed} fit={g.fit_seconds:6.1f}s KS={q['ks_mean']:.3f} "
                   f"TVD={q['tvd_mean']:.3f} C2ST={q['c2st_auc']:.3f} DCR={q['dcr_ratio']:.2f} "
                   f"copies={q['exact_copies']} -> {'ACCEPTED' if ok else 'rejected: ' + ','.join(failed)}",

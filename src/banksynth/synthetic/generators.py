@@ -9,7 +9,8 @@ Generators compared (J1):
 - gaussiancopula : statistical model, marginals + Gaussian copula (SDV)
 - ctgan          : conditional GAN for tables (Xu et al., 2019, SDV)
 - tvae           : variational autoencoder for tables (Xu et al., 2019, SDV)
-- tabddpm        : denoising diffusion (Kotelnikov et al., 2023), our implementation
+- tabddpm_mn     : TabDDPM (Kotelnikov et al., 2023): Gaussian + multinomial diffusion, our implementation
+- tabddpm        : ablation, categories diffused as Gaussian one-hot vectors
 """
 
 from __future__ import annotations
@@ -23,7 +24,7 @@ import pandas as pd
 
 from banksynth.synthetic.schema import TARGET, TableSchema, from_generator_frame, to_generator_frame
 
-GENERATORS = ("smotenc", "gaussiancopula", "ctgan", "tvae", "tabddpm")
+GENERATORS = ("smotenc", "gaussiancopula", "ctgan", "tvae", "tabddpm", "tabddpm_mn")
 
 
 def _seed_everything(seed: int) -> None:
@@ -146,13 +147,20 @@ class SDVGenerator(Generator):
 
 
 class TabDDPMGenerator(Generator):
-    name = "tabddpm"
+    """tabddpm    : categorical columns diffused as Gaussian one-hot vectors (simplified)
+    tabddpm_mn : multinomial diffusion for categorical columns, as in the TabDDPM paper"""
+
+    def __init__(self, schema: TableSchema, seed: int = 0, multinomial: bool = False, **params):
+        super().__init__(schema, seed, **params)
+        self.multinomial = multinomial
+        self.name = "tabddpm_mn" if multinomial else "tabddpm"
 
     def _fit(self, data: pd.DataFrame) -> None:
-        from banksynth.synthetic.tabddpm import TabDDPM
+        from banksynth.synthetic.tabddpm import MultinomialTabDDPM, TabDDPM
 
         p = self.params
-        self._model = TabDDPM(self.schema.generator_categorical, T=p.get("T", 1000),
+        cls = MultinomialTabDDPM if self.multinomial else TabDDPM
+        self._model = cls(self.schema.generator_categorical, T=p.get("T", 1000),
                               n_iter=p.get("n_iter", 10_000), batch_size=p.get("batch_size", 1024),
                               lr=p.get("lr", 1e-3), seed=self.seed, verbose=p.get("verbose", False))
         self._model.fit(data)
@@ -189,8 +197,8 @@ def make_generator(name: str, schema: TableSchema, seed: int = 0, **params) -> G
         return SMOTENCGenerator(schema, seed, **params)
     if name in ("gaussiancopula", "ctgan", "tvae"):
         return SDVGenerator(name, schema, seed, **params)
-    if name == "tabddpm":
-        return TabDDPMGenerator(schema, seed, **params)
+    if name in ("tabddpm", "tabddpm_mn"):
+        return TabDDPMGenerator(schema, seed, multinomial=name == "tabddpm_mn", **params)
     raise ValueError(f"Unknown generator '{name}'. Choose among {GENERATORS}.")
 
 

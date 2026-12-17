@@ -91,3 +91,20 @@ def test_seeds_give_different_samples(data):
     c = make_generator("gaussiancopula", schema, seed=0).fit(fr).sample(200)
     assert not a.equals(b)
     pd.testing.assert_frame_equal(a, c)
+
+
+def test_multinomial_tabddpm_contract(data):
+    _, fr, _, schema = data
+    gen = make_generator("tabddpm_mn", schema, seed=0, n_iter=30, T=20).fit(fr)
+    out = gen.sample(200)
+    assert (out.dtypes == fr.dtypes).all() and out.isna().sum().sum() == 0
+    assert gen.invalid_rate == 0          # categories are sampled, never out of domain
+
+
+def test_multinomial_posterior_is_a_distribution():
+    import torch
+    from banksynth.synthetic.tabddpm import MultinomialTabDDPM
+    xt = torch.nn.functional.one_hot(torch.tensor([0, 2, 1]), 3).float()
+    x0 = torch.softmax(torch.randn(3, 3), 1)
+    p = MultinomialTabDDPM._posterior(xt, x0, torch.tensor(0.9), torch.tensor(0.5), 3)
+    assert torch.allclose(p.sum(1), torch.ones(3)) and (p >= 0).all()
